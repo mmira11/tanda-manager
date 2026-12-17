@@ -5,7 +5,7 @@
 -- and amount. A round the member receives is never owed. Everything else on the board is
 -- unchanged, and it still returns no phone numbers or tokens.
 -- The organizer's Today screen lists the same rows (owedPayments in src/utils/rounds.js).
--- Safe to run more than once.
+-- Run after 021, which adds collect_deadline(). Safe to run more than once.
 
 begin;
 
@@ -59,7 +59,7 @@ begin
   end if;
 
   if v_round.id is not null then
-    v_deadline := (v_round.collect_date + time '18:00') at time zone v_zone;
+    v_deadline := public.collect_deadline(v_round.collect_date, v_zone);
   end if;
 
   return jsonb_build_object(

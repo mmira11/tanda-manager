@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, act, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import MemberBoard from '../components/public/MemberBoard'
 import MemberLinkNotice from '../components/public/MemberLinkNotice'
 import { supabase } from '../lib/supabase'
@@ -348,7 +348,7 @@ describe('what the member still owes from earlier rounds', () => {
     expect(within(card).getByText('$160 en total')).toBeTruthy()
   })
 
-  it('shows nothing extra for a board from before migration 021', async () => {
+  it('shows nothing extra for a board from before migration 022', async () => {
     supabase.rpc.mockResolvedValue({ data: board(), error: null })
     renderBoard()
     expect(await screen.findByText('$80 due')).toBeTruthy()
