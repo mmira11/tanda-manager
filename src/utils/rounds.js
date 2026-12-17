@@ -162,6 +162,19 @@ export function inRound(round, participants) {
   return participants.filter(p => Object.prototype.hasOwnProperty.call(round.payments || {}, p.slot))
 }
 
+// Unpaid rows from rounds before the current one, oldest first. The current round's
+// unpaid members are "still owe", not owed. Mirrors `owed` in get_member_board (021).
+export function owedPayments(rounds, participants, currentRound, contribution) {
+  if (currentRound == null) return []
+  const amount = Number(contribution) || 0
+  return [...rounds]
+    .filter(r => r.round < currentRound)
+    .sort((a, b) => a.round - b.round)
+    .flatMap(r => inRound(r, participants)
+      .filter(p => p.slot !== r.recipientSlot && r.payments[p.slot] !== true)
+      .map(p => ({ round: r.round, collectDate: r.collectDate, slot: p.slot, name: p.name, phone: p.phone, amount })))
+}
+
 // Mirrors migration 009. rounds: [{ round, collectDate, payoutDate }] ('YYYY-MM-DD').
 // Returns an error message, or null when payout ≥ collect and collect dates rise with round.
 export function validateSchedule(rounds) {
