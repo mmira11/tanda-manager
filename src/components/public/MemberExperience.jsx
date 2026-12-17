@@ -56,6 +56,9 @@ export default function MemberExperience({ board, lang, onToggleLang, complete =
   const myTurn = progress.some(p => p.slot === board.me?.slot && p.is_recipient === true)
   // Receiving this round waives the contribution, so it is not an amount due.
   const paid = board.me?.paid_this_round === true && !myTurn
+  const owed = Array.isArray(board.owed) ? board.owed : []
+  const owedTotal = owed.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  const showPayCard = Boolean(round) && !complete && !myTurn && !paid
   // Rounds carry first names only, so "mine" is my name on my payout date.
   const isMine = item => item.name === myName && item.payoutDate === payoutDate
   const [celebration, setCelebration] = useState(null)
@@ -125,6 +128,33 @@ export default function MemberExperience({ board, lang, onToggleLang, complete =
       <main className="max-w-lg mx-auto px-4 pb-28 space-y-4">
         {tab === 'home' && (
           <>
+            {owed.length > 0 && (
+              <section className="card-in bg-white rounded-3xl shadow-sm p-5 border-2 border-amber-300" aria-labelledby="owed-title">
+                <h2 id="owed-title" className="text-sm font-semibold text-amber-800">{t.owedTitle}</h2>
+                <p className="text-3xl font-extrabold tracking-tight text-stone-900 mt-1">{formatMoney(owedTotal)}</p>
+                <ul className="mt-2 space-y-1">
+                  {owed.map(item => (
+                    <li key={item.round_number} className="flex justify-between gap-2 text-sm text-stone-700">
+                      <span>{t.owedRound(item.round_number, formatDate(item.collect_date, locale))}</span>
+                      <span className="font-semibold">{formatMoney(item.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+                {owed.length > 1 && <p className="text-sm font-semibold text-stone-900 mt-1">{t.owedTotal(formatMoney(owedTotal))}</p>}
+                {!showPayCard && (
+                  <button
+                    type="button"
+                    onClick={copyZelle}
+                    disabled={!zelle}
+                    className="mt-4 w-full min-h-14 rounded-2xl bg-teal text-white font-bold text-base disabled:opacity-50"
+                  >
+                    {t.copyZellePay}
+                  </button>
+                )}
+                <p className="text-xs text-stone-600 mt-2">{zelle ? t.owedHint : t.zelleMissing}</p>
+              </section>
+            )}
+
             {complete && (
               <div className="bg-white rounded-3xl shadow-sm p-5 text-center">
                 <p className="text-lg font-bold text-teal">{t.tandaDone}</p>
@@ -143,7 +173,7 @@ export default function MemberExperience({ board, lang, onToggleLang, complete =
               </section>
             )}
 
-            {round && !complete && !myTurn && !paid && (
+            {showPayCard && (
               <section className="card-in bg-white rounded-3xl shadow-sm p-5" aria-labelledby="pay-title">
                 <p className="text-sm font-semibold text-stone-600">{t.yourPaymentRound(round.round_number)}</p>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mt-1">

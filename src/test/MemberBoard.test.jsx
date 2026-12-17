@@ -304,3 +304,54 @@ describe('member page highlights', () => {
     expect(screen.queryByText('Forget this phone')).toBeNull()
   })
 })
+
+describe('what the member still owes from earlier rounds', () => {
+  const owed = [
+    { round_number: 1, collect_date: '2099-05-04', amount: 80 },
+    { round_number: 2, collect_date: '2099-05-18', amount: 80 },
+  ]
+
+  it('shows each owed round and the total above this round, with one Copy Zelle button', async () => {
+    supabase.rpc.mockResolvedValue({ data: { ...board(), owed }, error: null })
+    renderBoard()
+    const card = await screen.findByRole('region', { name: 'You still owe' })
+    expect(within(card).getByText('$160')).toBeTruthy()
+    expect(within(card).getByText('Round 1 · Mon, May 4')).toBeTruthy()
+    expect(within(card).getByText('Round 2 · Mon, May 18')).toBeTruthy()
+    expect(within(card).getByText('$160 total')).toBeTruthy()
+    // This round's card already has the button.
+    expect(within(card).queryByRole('button')).toBeNull()
+    expect(screen.getByText('$80 due')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Copy Zelle and pay' })).toHaveLength(1)
+  })
+
+  it('keeps showing it, with its own button, after this round is paid and after the tanda ends', async () => {
+    supabase.rpc.mockResolvedValue({ data: { ...board({ paid: true }), owed: owed.slice(0, 1) }, error: null })
+    const first = renderBoard()
+    const card = await screen.findByRole('region', { name: 'You still owe' })
+    expect(screen.getByText("You're paid")).toBeTruthy()
+    expect(within(card).queryByText(/total/)).toBeNull()
+    expect(within(card).getByRole('button', { name: 'Copy Zelle and pay' })).toBeTruthy()
+    first.unmount()
+
+    supabase.rpc.mockResolvedValue({ data: { ...board({ status: 'archived' }), owed: owed.slice(0, 1) }, error: null })
+    renderBoard()
+    expect(await screen.findByText('Tanda Complete!')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'You still owe' })).toBeTruthy()
+  })
+
+  it('reads in Spanish', async () => {
+    supabase.rpc.mockResolvedValue({ data: { ...board(), me: { ...board().me, language_pref: 'es' }, owed }, error: null })
+    renderBoard()
+    const card = await screen.findByRole('region', { name: 'Todavía debes' })
+    expect(within(card).getByText(/^Ronda 1 · /)).toBeTruthy()
+    expect(within(card).getByText('$160 en total')).toBeTruthy()
+  })
+
+  it('shows nothing extra for a board from before migration 021', async () => {
+    supabase.rpc.mockResolvedValue({ data: board(), error: null })
+    renderBoard()
+    expect(await screen.findByText('$80 due')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'You still owe' })).toBeNull()
+  })
+})
