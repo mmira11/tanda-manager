@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getCurrentRound, clampRound, getPaidCount, formatDate, formatZonedDate, getTandaSpan, formatSpanLabel, isTandaComplete, isPayoutWindow, getCountdownTo, deadlineOnDate, formatCollectionCountdown, formatRelativeTime, resolveMySlot, addDays, buildRounds, historyRounds, validateSchedule, isValidTimeZone } from '../utils/rounds'
+import { getCurrentRound, clampRound, getPaidCount, formatDate, formatZonedDate, getTandaSpan, formatSpanLabel, isTandaComplete, isPayoutWindow, getCountdownTo, deadlineOnDate, formatCollectionCountdown, formatRelativeTime, resolveMySlot, addDays, buildRounds, historyRounds, validateSchedule, isValidTimeZone, owedPayments } from '../utils/rounds'
 
 // The 2026 schedule (12 rounds, every 14 days from Jun 12, payout the next day).
 const ROUND_SCHEDULE = buildRounds('2026-06-12', 14, 12).map(r => ({
@@ -285,5 +285,41 @@ describe('resolveMySlot', () => {
     expect(resolveMySlot(null, participants)).toBeNull()
     expect(resolveMySlot('abc', participants)).toBeNull()
     expect(resolveMySlot('9', participants)).toBeNull()
+  })
+})
+
+describe('owedPayments', () => {
+  const people = [
+    { slot: 1, name: 'Ana', phone: '5550100111' },
+    { slot: 2, name: 'Beto', phone: '' },
+    { slot: 3, name: 'Cruz', phone: '5550100113' },
+  ]
+  const round = (n, payments) => ({ round: n, collectDate: `2030-01-0${n}`, recipientSlot: n, payments })
+  const rounds = [
+    // Ana receives round 1 and is never owed for it, even though the store shows the waiver as false.
+    round(1, { 1: false, 2: true, 3: false }),
+    round(2, { 1: false, 2: false, 3: true }),
+    round(3, { 1: false, 2: false, 3: false }),
+  ]
+
+  it('lists unpaid rows from earlier rounds, oldest first, with the contribution', () => {
+    expect(owedPayments(rounds, people, 3, 200)).toEqual([
+      { round: 1, collectDate: '2030-01-01', slot: 3, name: 'Cruz', phone: '5550100113', amount: 200 },
+      { round: 2, collectDate: '2030-01-02', slot: 1, name: 'Ana', phone: '5550100111', amount: 200 },
+    ])
+  })
+
+  it('leaves the current round to "still owe"', () => {
+    expect(owedPayments(rounds, people, 1, 200)).toEqual([])
+    expect(owedPayments(rounds, people, 2, 200).map(o => o.round)).toEqual([1])
+  })
+
+  it('drops a row once it is paid, and members with no row in that round', () => {
+    const paid = [round(1, { 1: false, 2: true, 3: true }), round(2, { 2: false })]
+    expect(owedPayments(paid, people, 3, 200)).toEqual([])
+  })
+
+  it('returns nothing without a current round', () => {
+    expect(owedPayments(rounds, people, null, 200)).toEqual([])
   })
 })

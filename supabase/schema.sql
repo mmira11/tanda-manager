@@ -460,6 +460,21 @@ begin
       from public.rounds r
       left join public.members rm on rm.id = r.recipient_member_id and rm.removed_at is null
       where r.cycle_id = v_cycle.id
+    ),
+    -- This member's own unpaid rows from rounds that already paid out.
+    'owed', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'round_number', r.round_number,
+        'collect_date', r.collect_date,
+        'amount', p.amount
+      ) order by r.round_number), '[]'::jsonb)
+      from public.payments p
+      join public.rounds r on r.id = p.round_id
+      where r.cycle_id = v_cycle.id
+        and p.member_id = v_member.id
+        and p.paid_at is null
+        and r.payout_date < v_today
+        and r.recipient_member_id is distinct from v_member.id
     )
   );
 end;

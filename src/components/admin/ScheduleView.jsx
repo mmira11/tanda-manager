@@ -177,6 +177,7 @@ function RoundDetail({ roundNum, readOnly, onBack }) {
 export default function ScheduleView({ readOnly = false, openRound = null, onOpenRound }) {
   const { store } = useStore()
   const { rounds, participants, config } = store
+  const t = LABELS[useLang().lang] || LABELS.en
   const [selected, setSelected] = useState(openRound)
   useEffect(() => { if (openRound != null) setSelected(openRound) }, [openRound])
 
@@ -209,7 +210,8 @@ export default function ScheduleView({ readOnly = false, openRound = null, onOpe
           const holiday = roundHoliday(r)
           const tag = holiday ? holiday.replace(/^(Collect|Payout) on /, '')
             : isCurrent ? `${paid}/${payers.length} paid`
-              : isPast ? (r.payoutSent ? 'Paid out ✓' : `${paid}/${payers.length} paid`) : null
+              : isPast ? (paid < payers.length ? t.unpaidCount(payers.length - paid)
+                : r.payoutSent ? 'Paid out ✓' : `${paid}/${payers.length} paid`) : null
           return (
             <li key={r.round}>
               <button

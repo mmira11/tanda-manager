@@ -168,6 +168,62 @@ function assertArchiveLock(database) {
   console.log(`${database}: 10 archive policies, member board keeps Zelle, rounds, and the same grants`)
 }
 
+// Xavi skipped round 1 and Yara skipped round 2; both rounds already paid out.
+// Round 3 is still ahead, so nobody owes it yet.
+function assertMemberOwed(database) {
+  psqlText(database, `
+    do $$
+    declare
+      v_today date := (now() at time zone 'America/Los_Angeles')::date;
+      v_cycle uuid;
+      xavi uuid;
+      yara uuid;
+    begin
+      insert into public.cycles (name, start_date, contribution, status)
+      values ('Owed Demo', v_today - 21, 75, 'draft') returning id into v_cycle;
+      insert into public.members (cycle_id, slot, display_first_name, phone, access_token)
+      values (v_cycle, 1, 'Xavi', '5550100301', 'owed-token-xavi-0001') returning id into xavi;
+      insert into public.members (cycle_id, slot, display_first_name, phone, access_token)
+      values (v_cycle, 2, 'Yara', '5550100302', 'owed-token-yara-0001') returning id into yara;
+      insert into public.rounds (cycle_id, round_number, collect_date, payout_date, recipient_member_id) values
+        (v_cycle, 1, v_today - 21, v_today - 20, yara),
+        (v_cycle, 2, v_today - 7, v_today - 6, xavi),
+        (v_cycle, 3, v_today + 7, v_today + 8, yara);
+      insert into public.payments (round_id, member_id, amount)
+        select r.id, m.id, 75 from public.rounds r join public.members m on m.cycle_id = r.cycle_id
+        where r.cycle_id = v_cycle;
+    end $$;
+  `)
+  const board = token => JSON.parse(psqlText(database, `select get_member_board('${token}');`).trim().split('\n').pop())
+  const xavi = board('owed-token-xavi-0001')
+  const yara = board('owed-token-yara-0001')
+  if (JSON.stringify(xavi.owed.map(o => [o.round_number, Number(o.amount)])) !== '[[1,75]]') {
+    throw new Error(`${database}: Xavi should owe round 1 only, got ${JSON.stringify(xavi.owed)}`)
+  }
+  if (Object.keys(xavi.owed[0]).sort().join(',') !== 'amount,collect_date,round_number') {
+    throw new Error(`${database}: owed keys are ${Object.keys(xavi.owed[0])}`)
+  }
+  if (JSON.stringify(yara.owed.map(o => o.round_number)) !== '[2]') {
+    throw new Error(`${database}: Yara should owe round 2 only, got ${JSON.stringify(yara.owed)}`)
+  }
+  for (const dumped of [JSON.stringify(xavi), JSON.stringify(yara)]) {
+    if (dumped.includes('555010030') || dumped.includes('owed-token')) {
+      throw new Error(`${database}: get_member_board exposed a phone or token`)
+    }
+  }
+  psqlText(database, `
+    update public.payments set paid_at = now(), source = 'manual'
+    where member_id = (select id from public.members where access_token = 'owed-token-xavi-0001')
+      and round_id = (select r.id from public.rounds r join public.cycles c on c.id = r.cycle_id
+                      where c.name = 'Owed Demo' and r.round_number = 1);
+  `)
+  const cleared = board('owed-token-xavi-0001').owed
+  if (cleared.length !== 0) throw new Error(`${database}: a paid round is still owed: ${JSON.stringify(cleared)}`)
+  // Later checks count draft cycles.
+  psqlText(database, `delete from public.cycles where name = 'Owed Demo';`)
+  console.log(`${database}: member board lists owed past rounds, skips the recipient and future rounds, clears once paid`)
+}
+
 // Runs SQL that must fail. Returns psql's error text; throws if it succeeded.
 function psqlFails(database, sql) {
   const { cmd, args, env } = psqlArgs(database, true)
@@ -1246,6 +1302,7 @@ recreate(fresh)
 applyFile(fresh, join(root, 'supabase', 'schema.sql'))
 applyMigrations(fresh)
 assertArchiveLock(fresh)
+assertMemberOwed(fresh)
 assertAtomicImport(fresh)
 assertLinkRevokeExpiry(fresh)
 assertSoftDeleteReorder(fresh)
@@ -1267,6 +1324,7 @@ writeFileSync(oldSchema, execFileSync('git', ['show', `${OLD_SCHEMA_REV}:supabas
 applyFile(legacy, oldSchema)
 applyMigrations(legacy, { skip: ['002_review_fixes.sql'] })
 assertArchiveLock(legacy)
+assertMemberOwed(legacy)
 assertAtomicImport(legacy)
 assertLinkRevokeExpiry(legacy)
 assertSoftDeleteReorder(legacy)

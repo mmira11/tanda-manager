@@ -67,6 +67,7 @@ function MemberPreview() {
       payout_date: daysFromNow(2 + (index - 2) * 14),
       recipient_first_name: name,
     })),
+    owed: [{ round_number: 1, collect_date: daysFromNow(1 - 28), amount: 100 }],
   }
   return <MemberExperience board={board} lang="es" onToggleLang={() => {}} />
 }
@@ -114,6 +115,8 @@ function AdminPreview() {
           payoutSent={false}
           onTogglePayout={() => {}}
           onTogglePaid={() => {}}
+          owed={[{ round: 1, collectDate: daysFromNow(1 - 28), slot: 5, name: 'Carmen', phone: '(555) 010-0104', amount: 100 }]}
+          onPayOwed={() => {}}
           contribution={100}
           zelle="familia.demo"
           collectDate={daysFromNow(1)}

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { useStore } from '../../context/StoreContext'
 import { LABELS } from '../../data/labels'
 import { formatMoney } from '../../utils/money'
-import { getCurrentRound, getDayName, deadlineOnDate, getCountdownTo, dateLocale, inRound } from '../../utils/rounds'
+import { getCurrentRound, getDayName, deadlineOnDate, getCountdownTo, dateLocale, inRound, owedPayments } from '../../utils/rounds'
 import { compactCountdown, roundPaymentStats } from '../../utils/presentation'
 import DashboardView from './DashboardView'
 import MembersView from './MembersView'
@@ -42,7 +42,8 @@ export default function AdminDashboard({ email, onNewCycle }) {
   const payoutDay = current ? getDayName(current.payoutDate, dateLocale(lang)) : ''
   const deadline = current ? deadlineOnDate(current.collectDate, store.config.timezone).getTime() : null
   const countdownLabel = deadline && !readOnly ? compactCountdown(getCountdownTo(deadline, now)) : ''
-  const unpaid = members.filter(member => !member.paid).length
+  const owed = owedPayments(store.rounds, store.participants, current?.round, store.config.contribution)
+  const unpaid = members.filter(member => !member.paid).length + owed.length
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 30000)
@@ -89,6 +90,8 @@ export default function AdminDashboard({ email, onNewCycle }) {
             payoutSent={current?.payoutSent === true}
             onTogglePayout={current ? () => togglePayout(current.round) : undefined}
             onTogglePaid={member => togglePayment(current.round, member.slot)}
+            owed={owed}
+            onPayOwed={item => togglePayment(item.round, item.slot)}
             contribution={store.config.contribution}
             zelle={store.config.organizerPhone}
             collectDate={current?.collectDate}

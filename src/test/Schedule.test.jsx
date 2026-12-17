@@ -46,7 +46,7 @@ describe('schedule list', () => {
     expect(rows).toHaveLength(12)
     expect(rows[5].getAttribute('aria-current')).toBe('step')
     expect(rows[5].textContent).toMatch(/^6Fay.*Fri, Aug 21 → Sat, Aug 22.*1\/12 paid$/)
-    expect(rows[0].textContent).toMatch(/1\/12 paid$/)
+    expect(rows[0].textContent).toMatch(/11 unpaid$/)
     expect(rows[8].textContent).not.toMatch(/paid/)
   })
 

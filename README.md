@@ -10,13 +10,14 @@ I'm part of a 12-person tanda: each round, every member contributes a fixed amou
 
 ## What it does
 
-**Private member page** (`/m/:token`, no login): each member gets their own link. It shows whether they've paid this round, when they get paid out and how much, days left until the 6 PM collection cutoff, group progress by first name, every round in the schedule, and a Copy Zelle button. English and Spanish.
+**Private member page** (`/m/:token`, no login): each member gets their own link. It shows whether they've paid this round, anything they still owe from earlier rounds, when they get paid out and how much, days left until the 6 PM collection cutoff, group progress by first name, every round in the schedule, and a Copy Zelle button. English and Spanish.
 
 The phone remembers a member's link once it loads, so an icon added to the home screen (which opens `/`) goes straight back to their page. A link that stops working is forgotten. **Not you? → Forget this phone** on the Profile tab clears it on a shared phone or tablet.
 
 **Admin dashboard** (`/admin`, email magic link): the organizer can:
 - Create a cycle from a name, start date, days between rounds, contribution, and members in payout order. The rounds and one payment row per member per round are generated from that.
 - Mark each member paid for any round. It saves right away.
+- See who is still behind from an earlier round on Today, with Nudge and Mark paid
 - Send a Nudge: one tap opens the phone's SMS app with an English/Spanish reminder already filled in.
 - Mark the round's payout as sent
 - Edit the roster and copy each member's private link
@@ -51,7 +52,7 @@ Nudges on the dashboard still open the phone's SMS app. The reminder queue below
 
 ## Supabase setup
 
-1. **Create a Supabase project.** In the SQL editor, run `supabase/schema.sql`, then each file in `supabase/migrations/` in order (`002` → `021`). Each migration is safe to run more than once.
+1. **Create a Supabase project.** In the SQL editor, run `supabase/schema.sql`, then each file in `supabase/migrations/` in order (`002` → `022`). Each migration is safe to run more than once.
    - `013` — reminder log and SMS opt-outs
    - `014` — Zelle `pending_review` rows and `confirm_zelle_match`
    - `015` — the round the admin picked, an optional dismiss reason, and `round_timing` (`early`, `on_time`, `after_deadline`, `late`)
@@ -61,8 +62,9 @@ Nudges on the dashboard still open the phone's SMS app. The reminder queue below
    - `019` — bot status drops phone numbers; `bot_mark_paid` takes an optional `paid_at` and records `source = 'bot'`. The last-call reminder default moves to 4:30 PM Pacific.
    - `020` — the round's recipient doesn't pay in. Their payment row is settled automatically (`source = 'auto_recipient'`) and left out of the pot, reminders skip them, and the waiver moves if the recipient changes. Draft and active cycles are backfilled; archived cycles are left as stored.
    - `021` — the 6 PM collection cutoff lives in one SQL function, `collect_cutoff()`. `get_member_board` and `bot_round_status` read it through `collect_deadline()`. No visible change.
+   - `022` — the member page lists what that member still owes from rounds that already paid out (`owed` in `get_member_board`)
 
-Apply `014` through `021` in order. `015` replaces the two-argument `confirm_zelle_match` from `014`, and `016` and `020` replace it again. If `014` through `019` are already applied, run `020`, then `021`. Run `019` before relying on the bot status payload, and `020` before relying on the recipient waiver.
+Apply `014` through `022` in order. `015` replaces the two-argument `confirm_zelle_match` from `014`, and `016` and `020` replace it again. If `014` through `019` are already applied, run `020`, then `021`, then `022`. `022` needs `collect_deadline()` from `021`. Until `022` runs, the member page works as before and shows no owed rounds. Run `019` before relying on the bot status payload, and `020` before relying on the recipient waiver.
 2. **Turn on email sign-in.** Under Authentication → Providers, enable Email. The app sends magic links only and won't create new users (`shouldCreateUser: false`), so create your own user under Authentication → Users.
 3. **Allow the redirect URLs.** Under Authentication → URL Configuration, add every address you'll sign in from, including the `/tanda-manager/` base path:
    - `http://localhost:5173/tanda-manager/admin`
