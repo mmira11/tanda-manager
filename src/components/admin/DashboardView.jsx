@@ -3,6 +3,7 @@
 import Logo from '../ui/Logo'
 import MemberAvatarGrid from './MemberAvatarGrid'
 import StillOweCard from './StillOweCard'
+import BehindCard from './BehindCard'
 
 export default function DashboardView({
   t,
@@ -20,6 +21,8 @@ export default function DashboardView({
   payoutSent,
   onTogglePayout,
   onTogglePaid,
+  owed = [],
+  onPayOwed,
   contribution,
   zelle,
   collectDate,
@@ -105,6 +108,8 @@ export default function DashboardView({
         onSelect={onSelectMember}
         onTogglePaid={onTogglePaid}
       />
+
+      <BehindCard t={t} owed={owed} zelle={zelle} readOnly={readOnly} onTogglePaid={onPayOwed} />
     </div>
   )
 }
