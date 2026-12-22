@@ -1298,6 +1298,84 @@ function assertBotKeys(database) {
   console.log(`${database}: bot keys are hashed, admin-only to make, and limited to round status and marking payments`)
 }
 
+// Every real payment change leaves one row naming who made it, and the row can't be altered.
+function assertPaymentHistory(database) {
+  const last = text => text.trim().split('\n').filter(Boolean).pop()
+  psqlText(database, `
+    update public.cycles set status = 'archived', archived_at = now() where status = 'active';
+    insert into auth.users (id) values ('eeeeeeee-0000-4000-8000-000000000001') on conflict do nothing;
+    insert into public.admins (user_id, email) values ('eeeeeeee-0000-4000-8000-000000000001', 'history@example.test') on conflict do nothing;
+    create or replace function auth.uid() returns uuid language sql stable
+      as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+    grant usage on schema auth, public to anon, authenticated;
+    grant select, insert, update, delete on public.payments, public.rounds, public.cycles, public.members to authenticated;
+    insert into public.cycles (id, name, start_date, contribution, status)
+      values ('eeeeeeee-0000-4000-8000-0000000000c1', 'History Demo', '2099-08-01', 60, 'active');
+    insert into public.members (id, cycle_id, slot, display_first_name) values
+      ('eeeeeeee-0000-4000-8000-0000000000a1', 'eeeeeeee-0000-4000-8000-0000000000c1', 1, 'Ines'),
+      ('eeeeeeee-0000-4000-8000-0000000000a2', 'eeeeeeee-0000-4000-8000-0000000000c1', 2, 'Omar');
+    insert into public.rounds (id, cycle_id, round_number, collect_date, payout_date, recipient_member_id) values
+      ('eeeeeeee-0000-4000-8000-0000000000b1', 'eeeeeeee-0000-4000-8000-0000000000c1', 1, '2099-08-01', '2099-08-02', 'eeeeeeee-0000-4000-8000-0000000000a1');
+    insert into public.payments (round_id, member_id, amount)
+      select 'eeeeeeee-0000-4000-8000-0000000000b1', id, 60 from public.members where cycle_id = 'eeeeeeee-0000-4000-8000-0000000000c1';
+  `)
+  const cycle = "cycle_id = 'eeeeeeee-0000-4000-8000-0000000000c1'"
+  const omar = "member_id = 'eeeeeeee-0000-4000-8000-0000000000a2'"
+  const events = where => psqlText(database, `
+    select action || ':' || actor || ':' || coalesce(old_source, '-') || '>' || coalesce(new_source, '-')
+    from public.payment_events where ${cycle} and ${where} order by id;
+  `).trim().split('\n').filter(Boolean).join(' ')
+  const expect = (label, got, want) => {
+    if (got !== want) throw new Error(`${database}: payment history ${label}: got "${got}", expected "${want}"`)
+  }
+  expect('at creation', events('true'), 'paid:system:->auto_recipient')
+
+  const asAdmin = sql => `set test.uid = 'eeeeeeee-0000-4000-8000-000000000001'; set role authenticated; ${sql}`
+  psqlText(database, asAdmin(`
+    update public.payments set paid_at = '2099-08-01T12:00:00Z', source = 'manual' where ${omar};
+    update public.payments set paid_at = '2099-08-01T12:00:00Z', source = 'manual' where ${omar};
+    update public.payments set paid_at = null, source = null where ${omar};
+  `))
+  expect('for the organizer', events(omar), 'paid:organizer:->manual unpaid:organizer:manual>-')
+  const kept = last(psqlText(database, `
+    select actor_id::text || '|' || to_char(old_paid_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI')
+    from public.payment_events where ${cycle} and ${omar} and action = 'unpaid';
+  `))
+  expect('kept what was undone', kept, 'eeeeeeee-0000-4000-8000-000000000001|2099-08-01 12:00')
+
+  const key = 'h'.repeat(40)
+  psqlText(database, `
+    update public.bot_keys set revoked_at = now() where revoked_at is null;
+    insert into public.bot_keys (key_hash) values (encode(sha256('${key}'::bytea), 'hex')) on conflict (key_hash) do update set revoked_at = null;
+    set role anon;
+    select public.bot_mark_paid('${key}', 2);
+    select public.bot_mark_paid('${key}', 2, false);
+  `)
+  expect('for the bot', events(omar),
+    'paid:organizer:->manual unpaid:organizer:manual>- paid:bot:->bot unpaid:bot:bot>-')
+  psqlText(database, `update public.payments set amount = 55 where ${omar};`)
+  expect('for a direct edit', events(`${omar} and action = 'changed'`), 'changed:service:->-')
+
+  const count = who => last(psqlText(database, `${who} select count(*) from public.payment_events where ${cycle};`))
+  expect('visible to the admin', count(asAdmin('')), '6')
+  expect('hidden from other users', count("set test.uid = 'eeeeeeee-0000-4000-8000-000000000099'; set role authenticated;"), '0')
+  for (const [sql, reason] of [
+    ['set role anon; select 1 from public.payment_events;', /permission denied/],
+    [asAdmin('delete from public.payment_events;'), /permission denied/],
+    [asAdmin(`insert into public.payment_events (cycle_id, payment_id, round_id, member_id, action, actor) select cycle_id, payment_id, round_id, member_id, action, actor from public.payment_events;`), /permission denied/],
+    ["update public.payment_events set actor = 'bot';", /append-only/],
+    [`delete from public.payment_events where ${cycle};`, /append-only/],
+    ['truncate public.payment_events;', /append-only/],
+  ]) {
+    const message = psqlFails(database, sql)
+    if (!reason.test(message)) throw new Error(`${database}: "${sql}" failed for the wrong reason: ${message}`)
+  }
+
+  psqlText(database, "delete from public.cycles where id = 'eeeeeeee-0000-4000-8000-0000000000c1';")
+  expect('removed with its cycle', events('true'), '')
+  console.log(`${database}: payment history names the actor, keeps undone payments, and is append-only`)
+}
+
 recreate(fresh)
 applyFile(fresh, join(root, 'supabase', 'schema.sql'))
 applyMigrations(fresh)
@@ -1316,6 +1394,7 @@ assertArchivedZelleLock(fresh)
 assertReminderQueue(fresh)
 assertBotKeys(fresh)
 assertRecipientGuards(fresh)
+assertPaymentHistory(fresh)
 
 console.log('b) original schema (before review migrations), 003 only, 002 skipped, applied twice')
 recreate(legacy)
@@ -1338,6 +1417,7 @@ assertArchivedZelleLock(legacy)
 assertReminderQueue(legacy)
 assertBotKeys(legacy)
 assertRecipientGuards(legacy)
+assertPaymentHistory(legacy)
 
 console.log('c) schema.sql alone, compared with both migrated databases')
 const baseline = 'tanda_sql_baseline'
@@ -1345,6 +1425,7 @@ recreate(baseline)
 applyFile(baseline, join(root, 'supabase', 'schema.sql'))
 assertZelleCatalogMatch(baseline, fresh, legacy)
 assertRecipientWaiverMatch(baseline, fresh, legacy)
+assertPaymentHistory(baseline)
 
 rmSync(scratch, { recursive: true, force: true })
 console.log('SQL ok: fresh schema + migrations x2, legacy schema + 003 onward (002 skipped) x2, and schema.sql matches those objects')

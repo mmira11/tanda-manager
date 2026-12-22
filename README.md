@@ -38,6 +38,8 @@ A few decisions mattered more than they might look:
 
 **Archived cycles are locked in the database.** Restrictive policies block inserts, updates, and deletes on an archived cycle's members, rounds, payments, pending review rows, and payer aliases, so history can't be edited by accident. The cycle row itself can still be viewed and unarchived. `confirm_zelle_match` refuses an archived cycle before it changes a payment.
 
+**Payment changes leave a trail.** A trigger writes every real change to `payment_events`: who made it (organizer, bot, the recipient waiver, or a script) and the amount, time, and source before and after. Undoing a payment no longer erases it. Admins can read the history, and the table itself refuses edits, even from the service role.
+
 **The SQL is tested against real Postgres.** `npm run test:sql` applies `schema.sql` plus every migration twice on a throwaway database. It then checks the archive lock, the function grants, and that the member board leaks no phone or token. CI runs it on every push and pull request.
 
 **Unit tests cover the logic that's risky to get wrong.** `rounds.js` handles date math such as "which round is it", deadlines in the cycle's time zone, and DST. `messaging.js` builds the SMS and WhatsApp links. `useCycleStore` handles reads and writes and runs against an in-memory fake Supabase client. There are also tests for the backup import and the main screens.
@@ -52,7 +54,7 @@ Nudges on the dashboard still open the phone's SMS app. The reminder queue below
 
 ## Supabase setup
 
-1. **Create a Supabase project.** In the SQL editor, run `supabase/schema.sql`, then each file in `supabase/migrations/` in order (`002` → `022`). Each migration is safe to run more than once.
+1. **Create a Supabase project.** In the SQL editor, run `supabase/schema.sql`, then each file in `supabase/migrations/` in order (`002` → `023`). Each migration is safe to run more than once.
    - `013` — reminder log and SMS opt-outs
    - `014` — Zelle `pending_review` rows and `confirm_zelle_match`
    - `015` — the round the admin picked, an optional dismiss reason, and `round_timing` (`early`, `on_time`, `after_deadline`, `late`)
@@ -63,8 +65,9 @@ Nudges on the dashboard still open the phone's SMS app. The reminder queue below
    - `020` — the round's recipient doesn't pay in. Their payment row is settled automatically (`source = 'auto_recipient'`) and left out of the pot, reminders skip them, and the waiver moves if the recipient changes. Draft and active cycles are backfilled; archived cycles are left as stored.
    - `021` — the 6 PM collection cutoff lives in one SQL function, `collect_cutoff()`. `get_member_board` and `bot_round_status` read it through `collect_deadline()`. No visible change.
    - `022` — the member page lists what that member still owes from rounds that already paid out (`owed` in `get_member_board`)
+   - `023` — append-only payment history (`payment_events`): who marked a payment paid or unpaid, and what it was before
 
-Apply `014` through `022` in order. `015` replaces the two-argument `confirm_zelle_match` from `014`, and `016` and `020` replace it again. If `014` through `019` are already applied, run `020`, then `021`, then `022`. `022` needs `collect_deadline()` from `021`. Until `022` runs, the member page works as before and shows no owed rounds. Run `019` before relying on the bot status payload, and `020` before relying on the recipient waiver.
+Apply `014` through `023` in order. `015` replaces the two-argument `confirm_zelle_match` from `014`, and `016` and `020` replace it again. If `014` through `019` are already applied, run `020`, then `021`, then `022`. `022` needs `collect_deadline()` from `021`. Until `022` runs, the member page works as before and shows no owed rounds. Run `019` before relying on the bot status payload, and `020` before relying on the recipient waiver.
 2. **Turn on email sign-in.** Under Authentication → Providers, enable Email. The app sends magic links only and won't create new users (`shouldCreateUser: false`), so create your own user under Authentication → Users.
 3. **Allow the redirect URLs.** Under Authentication → URL Configuration, add every address you'll sign in from, including the `/tanda-manager/` base path:
    - `http://localhost:5173/tanda-manager/admin`
